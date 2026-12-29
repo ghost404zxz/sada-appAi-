@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>صدى المحلي</title>
+<meta name="description" content="نسخ صوت وتحويل نص لصوت بالعربي والإنجليزي والياباني، يشتغل داخل جوالك بدون سيرفر.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#111111" media="(prefers-color-scheme:dark)">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="صدى">
+<link rel="manifest" href="app.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+<header><h1>صدى</h1><p class="soft" id="status">يشتغل داخل جوالك</p></header>
+
+<!-- First visit: bring the engine onto the phone -->
+<section id="setup" hidden aria-labelledby="h-setup">
+  <h2 id="h-setup">نزّل المحرك مرة وحدة</h2>
+  <p id="setupText"></p>
+  <ol id="home" hidden><li>اضغط زر المشاركة في سفاري.</li><li>اختر «إضافة إلى الشاشة الرئيسية».</li><li>افتح «صدى» من الشاشة الرئيسية ونزّل المحرك من هناك.</li></ol>
+  <div id="bar" hidden role="progressbar" aria-label="تنزيل المحرك" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+  <button id="get" type="button">نزّل المحرك</button>
+  <button id="getHere" type="button" class="plain" hidden>كمّل هنا بدون إضافة</button>
+  <p id="setupNote" role="status"></p>
+</section>
+
+<main>
+<section aria-labelledby="h-voice">
+  <h2 id="h-voice">مين يتكلم؟</h2>
+  <div class="row" id="voices"></div>
+  <p class="soft" id="voiceNote"></p>
+  <button class="plain" id="voiceDel" type="button" hidden>احذف الصوت</button>
+
+  <section id="clone" hidden aria-labelledby="h-clone">
+    <h2 id="h-clone">صوت جديد</h2>
+    <label for="name"><b>اسم الصوت</b></label>
+    <input type="text" id="name" maxlength="40" placeholder="مثلاً: خالد" autocomplete="off">
+    <b>العينة</b>
+    <p>من 6 إلى 30 ثانية، شخص واحد في مكان هادي وبدون موسيقى. النبرة تنتقل من العينة، فخله يتكلم بنفس الأسلوب اللي تبيه يطلع. إذا ما عنده كلام يقرأ هذا:</p>
+    <p id="script">هلا والله، كيف حالكم؟ اليوم أبي أسولف لكم عن شيء صار لي قبل يومين. كنت طالع من البيت الصبح والجو كان مرة حلو، قلت خلني أمشي شوي.</p>
+    <input type="file" id="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.ogg,.opus,.aac" hidden>
+    <button class="go quiet" id="pickFile" type="button">ارفع تسجيل من الجوال</button>
+    <button class="go quiet" id="rec" type="button">سجّل الحين</button>
+    <div id="level" hidden><i></i></div>
+    <audio id="sample" controls hidden></audio>
+    <p class="note" id="sampleNote" role="status"></p>
+    <button class="go" id="sendVoice" type="button" disabled>انسخ الصوت</button>
+  </section>
+
+  <h2><label for="text">وش يقول؟</label></h2>
+  <textarea id="text" placeholder="اكتب عربي أو English أو 日本語، أو كلها مع بعض."></textarea>
+  <div class="row">
+    <label class="pick">اللغة
+      <select id="lang"><option value="auto">تلقائي</option><option value="ar">العربية</option><option value="en">English</option><option value="ja">日本語</option></select></label>
+    <fieldset class="pick"><legend>الوضع</legend>
+      <div class="seg"><input type="radio" name="mode" id="fast" value="fast" checked><label for="fast">سرعة</label><input type="radio" name="mode" id="best" value="best"><label for="best">جودة</label></div></fieldset>
+  </div>
+  <p class="soft" id="count"></p>
+  <button class="go" id="go" type="button" disabled>حوّله لصوت</button>
+  <div id="work" hidden><div id="workBar" role="progressbar" aria-label="التوليد" aria-valuemin="0" aria-valuemax="100"><i></i></div><div class="row between"><p id="workText" role="status"></p><button class="plain" id="cancel" type="button">إلغاء</button></div></div>
+  <p id="note" class="note" role="status" aria-live="polite"></p>
+</section>
+
+<section aria-labelledby="h-clips">
+  <h2 id="h-clips">مقاطعك</h2>
+  <p id="empty">أول مقطع تسويه يطلع هنا ويبقى محفوظ في جوالك.</p>
+  <div id="clips"></div>
+</section>
+</main>
+
+<footer class="soft">
+  <p>أصواتك ونصوصك ومقاطعك تبقى في جهازك وما تنرسل لأي مكان.</p>
+  <p><button class="plain" id="wipe" type="button" hidden>احذف المحرك من الجوال</button> <a href="about.html">البرامج المفتوحة</a></p>
+</footer>
+</div>
+<audio id="au" preload="auto"></audio>
+<script type="module" src="app.js"></script>
+</body>
+</html>

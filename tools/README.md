@@ -1,0 +1,1 @@
+Order: download `Masterx/chatterbox-multilingual-v3-ONNX` into `cb/` and the full-precision decoder of `ResembleAI/chatterbox-turbo-ONNX` into `tb/`, save the decoder through ONNX Runtime's extended graph optimisation as `tb/opt.onnx`, then run `mkembed.py`, `shrink.py cb/speech_encoder.onnx sm/enc4.onnx 4`, `toint8.py`, `mkloop8.py`, `packlm.py`, `mkdec.py`, `pack.py`.

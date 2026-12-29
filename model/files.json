@@ -1,0 +1,160 @@
+{
+ "version": "3c48fb16",
+ "total": 697877638,
+ "files": {
+  "think.onnx": {
+   "size": 25429105,
+   "parts": [
+    [
+     "think-onnx-00.bin",
+     25429105
+    ]
+   ]
+  },
+  "think.pack": {
+   "size": 323269768,
+   "parts": [
+    [
+     "think-pack-00.bin",
+     33554432
+    ],
+    [
+     "think-pack-01.bin",
+     33554432
+    ],
+    [
+     "think-pack-02.bin",
+     33554432
+    ],
+    [
+     "think-pack-03.bin",
+     33554432
+    ],
+    [
+     "think-pack-04.bin",
+     33554432
+    ],
+    [
+     "think-pack-05.bin",
+     33554432
+    ],
+    [
+     "think-pack-06.bin",
+     33554432
+    ],
+    [
+     "think-pack-07.bin",
+     33554432
+    ],
+    [
+     "think-pack-08.bin",
+     33554432
+    ],
+    [
+     "think-pack-09.bin",
+     21279880
+    ]
+   ]
+  },
+  "plan.json": {
+   "size": 20987,
+   "parts": [
+    [
+     "plan-json-00.bin",
+     20987
+    ]
+   ]
+  },
+  "words.bin": {
+   "size": 9230336,
+   "parts": [
+    [
+     "words-bin-00.bin",
+     9230336
+    ]
+   ]
+  },
+  "speak.onnx": {
+   "size": 2210550,
+   "parts": [
+    [
+     "speak-onnx-00.bin",
+     2210550
+    ]
+   ]
+  },
+  "speak.data": {
+   "size": 208100480,
+   "parts": [
+    [
+     "speak-data-00.bin",
+     33554432
+    ],
+    [
+     "speak-data-01.bin",
+     33554432
+    ],
+    [
+     "speak-data-02.bin",
+     33554432
+    ],
+    [
+     "speak-data-03.bin",
+     33554432
+    ],
+    [
+     "speak-data-04.bin",
+     33554432
+    ],
+    [
+     "speak-data-05.bin",
+     33554432
+    ],
+    [
+     "speak-data-06.bin",
+     6773888
+    ]
+   ]
+  },
+  "read.onnx": {
+   "size": 1247391,
+   "parts": [
+    [
+     "read-onnx-00.bin",
+     1247391
+    ]
+   ]
+  },
+  "read.data": {
+   "size": 128296256,
+   "parts": [
+    [
+     "read-data-00.bin",
+     33554432
+    ],
+    [
+     "read-data-01.bin",
+     33554432
+    ],
+    [
+     "read-data-02.bin",
+     33554432
+    ],
+    [
+     "read-data-03.bin",
+     27632960
+    ]
+   ]
+  },
+  "tokenizer.json": {
+   "size": 72765,
+   "parts": [
+    [
+     "tokenizer-json-00.bin",
+     72765
+    ]
+   ]
+  }
+ },
+ "wide": 547549194
+}
