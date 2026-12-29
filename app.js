@@ -43,21 +43,26 @@ async function install() {
   try {
     await navigator.storage?.persist?.().catch(() => {});
     const cache = await caches.open(CACHE), m = await missing();
-    let done = m.have;
-    const show = extra => { bar('bar', (done + extra) / index.total * .95); $('setupNote').textContent = `${Math.round((done + extra) / 1e6)} من ${Math.round(index.total / 1e6)} ميقا. خل الصفحة مفتوحة.`; };
-    show(0);
-    for (const [name, size] of m.parts) {
-      for (let tries = 0; ; tries++) {
-        try {
-          const r = await fetch(partUrl(name)); if (!r.ok) throw new Error('http ' + r.status);
-          const out = new Uint8Array(size), rd = r.body.getReader(); let at = 0;
-          for (;;) { const { done: end, value } = await rd.read(); if (end) break; if (at + value.length > size) throw new Error('size'); out.set(value, at); at += value.length; show(at); }
-          if (at !== size) throw new Error('short');
-          await cache.put(partUrl(name), new Response(out)); break;
-        } catch (e) { if (e?.name === 'QuotaExceededError' || tries >= 4) throw e; await wait(1500 * (tries + 1)); }
+    /* Four files at a time: one connection alone rarely fills a fast line. If one gives up, the others stop too; finished files stay. */
+    const queue = [...m.parts], live = new Map(), stop = new AbortController(); let done = m.have;
+    const show = () => { const n = [...live.values()].reduce((x, y) => x + y, done); bar('bar', n / index.total * .95); $('setupNote').textContent = `${Math.round(n / 1e6)} من ${Math.round(index.total / 1e6)} ميقا. خل الصفحة مفتوحة.`; };
+    show();
+    const line = async () => {
+      for (let part; (part = queue.shift());) {
+        const [name, size] = part;
+        for (let tries = 0; ; tries++) {
+          try {
+            const r = await fetch(partUrl(name), { signal: stop.signal }); if (!r.ok) throw new Error('http ' + r.status);
+            const out = new Uint8Array(size), rd = r.body.getReader(); let at = 0;
+            for (;;) { const { done: end, value } = await rd.read(); if (end) break; if (at + value.length > size) throw new Error('size'); out.set(value, at); at += value.length; live.set(name, at); show(); }
+            if (at !== size) throw new Error('short');
+            await cache.put(partUrl(name), new Response(out)); break;
+          } catch (e) { live.delete(name); if (stop.signal.aborted || e?.name === 'QuotaExceededError' || tries >= 4) throw e; await wait(1500 * (tries + 1)); }
+        }
+        live.delete(name); done += size; show();
       }
-      done += size;
-    }
+    };
+    let broke; await Promise.all(Array.from({ length: 4 }, () => line().catch(e => { broke ??= e; stop.abort(); }))); if (broke) throw broke;
     if (!m.wide) {
       $('setupNote').textContent = 'أجهّز المحرك لجوالك…';
       const w = new Engine(); w.onstep = f => bar('bar', .95 + f * .05);
