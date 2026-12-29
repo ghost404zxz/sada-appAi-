@@ -12,7 +12,7 @@ const RATE = 24000, CACHE = 'sada-model', PART = 32 * 2 ** 20, FEEL = .5;
 const iPhone = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const asApp = navigator.standalone || matchMedia('(display-mode:standalone)').matches;
 let awake = null;                                        // keeps the screen on during long work
-const stayAwake = async on => { try { if (on) awake ??= await navigator.wakeLock.request('screen'); else { await awake?.release(); awake = null; } } catch { awake = null; } };
+const stayAwake = async on => { try { if (on) awake = awake && !awake.released ? awake : await navigator.wakeLock.request('screen'); else { await awake?.release(); awake = null; } } catch { awake = null; } };
 
 /* ========== 2. Voices and clips, kept on this phone ========== */
 let dbp;
@@ -35,9 +35,9 @@ async function missing() {
   return { wide, parts: parts.filter(([n]) => !have.has(partUrl(n))), have: parts.filter(([n]) => have.has(partUrl(n))).reduce((a, p) => a + p[1], 0) + (wide ? index.files['think.pack'].size : 0) };
 }
 const bar = (id, f) => { const p = Math.max(0, Math.min(100, f * 100)); $(id).firstElementChild.style.width = p + '%'; $(id).setAttribute('aria-valuenow', Math.round(p)); };
-let getting = false;
+let getting = false, resume = false, tried = new Set();    // resume: stopped by the network or the phone, so carry on without being asked
 async function install() {
-  if (getting) return; getting = true;
+  if (getting) return; getting = true; resume = false; $('bring').hidden = true;
   $('get').disabled = true; $('get').textContent = 'أنزّل…'; $('bar').hidden = false; $('getHere').hidden = true; $('setupNote').textContent = '';
   stayAwake(true);
   try {
@@ -50,31 +50,80 @@ async function install() {
     const line = async () => {
       for (let part; (part = queue.shift());) {
         const [name, size] = part;
+        const out = new Uint8Array(size); let at = 0;                       // kept between tries: a cut line goes on from the same byte
         for (let tries = 0; ; tries++) {
+          const go = new AbortController(), end = () => go.abort(); tried.add(go); stop.signal.addEventListener('abort', end);
           try {
-            const r = await fetch(partUrl(name), { signal: stop.signal }); if (!r.ok) throw new Error('http ' + r.status);
-            const out = new Uint8Array(size), rd = r.body.getReader(); let at = 0;
-            for (;;) { const { done: end, value } = await rd.read(); if (end) break; if (at + value.length > size) throw new Error('size'); out.set(value, at); at += value.length; live.set(name, at); show(); }
+            if (stop.signal.aborted) throw new Error('stopped');
+            const r = await fetch(partUrl(name), { signal: go.signal, headers: at ? { Range: `bytes=${at}-` } : {} }); if (!r.ok) throw new Error('http ' + r.status);
+            if (at && !(r.status === 206 && r.headers.get('content-range')?.startsWith(`bytes ${at}-`))) at = 0;
+            const rd = r.body.getReader();
+            for (;;) { const { done: over, value } = await rd.read(); if (over) break; if (at + value.length > size) { at = 0; throw new Error('size'); } out.set(value, at); at += value.length; tries = 0; live.set(name, at); show(); }
             if (at !== size) throw new Error('short');
             await cache.put(partUrl(name), new Response(out)); break;
-          } catch (e) { live.delete(name); if (stop.signal.aborted || e?.name === 'QuotaExceededError' || tries >= 4) throw e; await wait(1500 * (tries + 1)); }
+          } catch (e) { if (stop.signal.aborted || e?.name === 'QuotaExceededError' || tries >= 4) { live.delete(name); throw e; } await wait(go.signal.aborted ? 100 : 1500 * (tries + 1)); }
+          finally { tried.delete(go); stop.signal.removeEventListener('abort', end); }
         }
         live.delete(name); done += size; show();
       }
     };
     let broke; await Promise.all(Array.from({ length: 4 }, () => line().catch(e => { broke ??= e; stop.abort(); }))); if (broke) throw broke;
-    if (!m.wide) {
-      $('setupNote').textContent = 'أجهّز المحرك لجوالك…';
-      const w = new Engine(); w.onstep = f => bar('bar', .95 + f * .05);
-      try { await w.open('widen'); } finally { w.close(); }
-    }
-    ready = true; $('setup').hidden = true; say('note', 'المحرك جاهز. ابدأ بصوت جديد.'); if (!voices.length) $('clone').hidden = false;
+    if (!m.wide) await prepare();
+    finished();
   } catch (e) {
     $('setupNote').textContent = e?.name === 'QuotaExceededError' || /quota/i.test(e) ? 'المساحة ما تكفي. فضّي حوالي 2 قيقا من جوالك وجرّب.' : navigator.onLine === false ? 'النت مقطوع. اللي تنزّل محفوظ، كمّل لما يرجع.' : 'وقف التنزيل. اللي تنزّل محفوظ، اضغط كمّل.';
-    $('get').textContent = 'كمّل التنزيل';
+    $('get').textContent = 'كمّل التنزيل'; resume = !(e?.name === 'QuotaExceededError' || /quota/i.test(e));
   }
+  getting = false; $('get').disabled = false; $('bring').hidden = ready; stayAwake(false); draw();
+}
+async function prepare() {
+  $('setupNote').textContent = 'أجهّز المحرك لجوالك…';
+  const w = new Engine(); w.onstep = f => bar('bar', .95 + f * .05);
+  try { await w.open('widen'); } finally { w.close(); }
+}
+function finished() { ready = true; $('setup').hidden = true; say('note', 'المحرك جاهز. ابدأ بصوت جديد.'); if (!voices.length) $('clone').hidden = false; }
+/* What a ZIP holds: name -> [start, packed size, size, method]. Null when the file is cut short or is not a ZIP. */
+async function unzip(f) {
+  const from = Math.max(0, f.size - 66000), tail = new DataView(await f.slice(from).arrayBuffer()); let e = tail.byteLength - 22;
+  while (e >= 0 && tail.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) return null;
+  const len = tail.getUint32(e + 12, true), at = tail.getUint32(e + 16, true), d = new DataView(await f.slice(at, at + len).arrayBuffer()), list = new Map();
+  for (let p = 0; p + 46 <= d.byteLength && d.getUint32(p, true) === 0x02014b50;) {
+    const n = d.getUint16(p + 28, true), name = new TextDecoder().decode(new Uint8Array(d.buffer, p + 46, n));
+    list.set(name.split('/').slice(1).join('/'), [d.getUint32(p + 42, true), d.getUint32(p + 20, true), d.getUint32(p + 24, true), d.getUint16(p + 10, true)]);
+    p += 46 + n + d.getUint16(p + 30, true) + d.getUint16(p + 32, true);
+  }
+  return list;
+}
+async function unpack(f, [at, packed, size, method]) {
+  const h = new DataView(await f.slice(at, at + 30).arrayBuffer()), start = at + 30 + h.getUint16(26, true) + h.getUint16(28, true), b = f.slice(start, start + packed);
+  const out = await (method ? new Response(b.stream().pipeThrough(new DecompressionStream('deflate-raw'))) : b).arrayBuffer();
+  if (out.byteLength !== size) throw new Error('size');
+  return out;
+}
+/* The engine as one file: GitHub's ZIP of this project, downloaded by the browser itself (that goes on in the background) and then picked here. */
+async function bring(f) {
+  if (getting || !f) return;
+  const zip = await unzip(f).catch(() => null), whole = Object.values(index.files).flatMap(x => x.parts);
+  if (!zip || !whole.every(([n, size]) => zip.get('model/' + n)?.[2] === size)) { $('setupNote').textContent = zip ? 'هذا مو ملف المحرك. اختر الملف اللي اسمه يبدأ بـ sada-appAi.' : 'الملف ناقص أو مو ملف المحرك. تأكد إن التنزيل خلص وجرّب.'; return; }
+  getting = true; resume = false; $('get').disabled = true; $('bring').hidden = true; $('home').hidden = true; $('bar').hidden = false; stayAwake(true);
+  try {
+    await navigator.storage?.persist?.().catch(() => {});
+    const cache = await caches.open(CACHE), m = await missing(), need = new Set(m.parts.map(p => p[0])); let at = 0;
+    for (const { parts } of Object.values(index.files)) for (const [name, size] of parts) {
+      if (need.has(name)) await cache.put(partUrl(name), new Response(await unpack(f, zip.get('model/' + name))));
+      at += size; bar('bar', at / index.total * .95); $('setupNote').textContent = 'أنقل المحرك للتطبيق…';
+    }
+    if (!m.wide) await prepare();
+    finished(); say('note', 'المحرك جاهز. تقدر تحذف ملف المحرك من تطبيق الملفات.');
+  } catch (e) { $('bring').hidden = false; $('setupNote').textContent = e?.name === 'QuotaExceededError' || /quota/i.test(e) ? 'المساحة ما تكفي. فضّي حوالي 2 قيقا من جوالك وجرّب.' : 'ما قدرت أقرأ الملف. اختره مرة ثانية.'; }
   getting = false; $('get').disabled = false; stayAwake(false); draw();
 }
+/* Back from another app: the phone froze the lines, so open them again from where they stopped. */
+let left = 0;
+const back = () => { if (getting) { stayAwake(true); for (const g of tried) g.abort(); } else if (resume && navigator.onLine !== false) install(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) left = Date.now(); else if (resume || Date.now() - left > 3000) back(); });
+addEventListener('online', back);
 
 /* ========== 4. Running the engine ==========
    One part is open at a time: that is what lets it fit in a phone's memory. */
@@ -297,6 +346,7 @@ async function save(c) {
 const sure = (b, text) => { if (b.dataset.sure) { b.dataset.sure = ''; return true; } const was = b.textContent; b.dataset.sure = 1; b.textContent = text; setTimeout(() => { b.dataset.sure = ''; b.textContent = was; }, 4000); return false; };
 
 /* ========== 9. Events ========== */
+$('bringLink').href = 'https://github.com/ghost404zxz/sada-appAi-/archive/refs/heads/main.zip'; $('bringPick').onclick = () => $('bringFile').click(); $('bringFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; bring(f); };
 $('get').onclick = install; $('getHere').onclick = () => { $('home').hidden = true; $('get').hidden = false; $('getHere').hidden = true; install(); };
 $('voices').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'new') $('clone').hidden = !$('clone').hidden; else { voice = b.dataset.v; store.set('sada.voice', voice); $('clone').hidden = true; } draw(); };
 $('pickFile').onclick = () => $('file').click(); $('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) readSample(f); };
@@ -331,7 +381,7 @@ try { [voices, clips] = await Promise.all([all('voices'), all('clips')]); voices
 catch { say('note', 'المتصفح مانع الحفظ. اطلع من التصفح الخاص وافتح الصفحة من جديد.', true); }
 draw();
 await loadIndex();
-if (!window.caches || !index) { $('setup').hidden = false; $('get').hidden = true; $('setupText').textContent = index ? 'المتصفح هنا مانع الحفظ. افتح الصفحة في سفاري أو كروم، وبدون تصفح خاص.' : 'ما قدرت أوصل للمحرك. تأكد من النت وحدّث الصفحة.'; }
+if (!window.caches || !index) { $('setup').hidden = false; $('get').hidden = $('bring').hidden = true; $('setupText').textContent = index ? 'المتصفح هنا مانع الحفظ. افتح الصفحة في سفاري أو كروم، وبدون تصفح خاص.' : 'ما قدرت أوصل للمحرك. تأكد من النت وحدّث الصفحة.'; }
 else {
   const m = await missing(); ready = m.wide && !m.parts.length;
   if (!ready) {
