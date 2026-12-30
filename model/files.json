@@ -156,5 +156,112 @@
    ]
   }
  },
- "wide": 547549194
+ "wide": 547549194,
+ "saudi": {
+  "version": "c2570c59",
+  "total": 251570646,
+  "files": {
+   "sa-words.txt": {
+    "size": 11807,
+    "parts": [
+     [
+      "sa-words-txt-00.bin",
+      11807
+     ]
+    ]
+   },
+   "sa-text.onnx": {
+    "size": 58581,
+    "parts": [
+     [
+      "sa-text-onnx-00.bin",
+      58581
+     ]
+    ]
+   },
+   "sa-text.data": {
+    "size": 22115328,
+    "parts": [
+     [
+      "sa-text-data-00.bin",
+      22115328
+     ]
+    ]
+   },
+   "sa-mel.onnx": {
+    "size": 3314,
+    "parts": [
+     [
+      "sa-mel-onnx-00.bin",
+      3314
+     ]
+    ]
+   },
+   "sa-mel.data": {
+    "size": 2203848,
+    "parts": [
+     [
+      "sa-mel-data-00.bin",
+      2203848
+     ]
+    ]
+   },
+   "sa-voc.onnx": {
+    "size": 47750,
+    "parts": [
+     [
+      "sa-voc-onnx-00.bin",
+      47750
+     ]
+    ]
+   },
+   "sa-voc.data": {
+    "size": 29241352,
+    "parts": [
+     [
+      "sa-voc-data-00.bin",
+      29241352
+     ]
+    ]
+   },
+   "sa-step.onnx": {
+    "size": 437914,
+    "parts": [
+     [
+      "sa-step-onnx-00.bin",
+      437914
+     ]
+    ]
+   },
+   "sa-step.data": {
+    "size": 197450752,
+    "parts": [
+     [
+      "sa-step-data-00.bin",
+      33554432
+     ],
+     [
+      "sa-step-data-01.bin",
+      33554432
+     ],
+     [
+      "sa-step-data-02.bin",
+      33554432
+     ],
+     [
+      "sa-step-data-03.bin",
+      33554432
+     ],
+     [
+      "sa-step-data-04.bin",
+      33554432
+     ],
+     [
+      "sa-step-data-05.bin",
+      29678592
+     ]
+    ]
+   }
+  }
+ }
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>صدى المحلي</title>
-<meta name="description" content="نسخ صوت وتحويل نص لصوت بالعربي والإنجليزي والياباني، يشتغل داخل جوالك بدون سيرفر.">
+<meta name="description" content="نسخ صوت وتحويل نص لصوت باللهجة السعودية والإنجليزي والياباني، يشتغل داخل جوالك بدون سيرفر.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#111111" media="(prefers-color-scheme:dark)">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="صدى">
@@ -22,6 +22,7 @@
   <div id="bar" hidden role="progressbar" aria-label="تنزيل المحرك" aria-valuemin="0" aria-valuemax="100"><i></i></div>
   <button id="get" type="button">نزّل المحرك</button>
   <button id="getHere" type="button" class="plain" hidden>كمّل هنا بدون إضافة</button>
+  <button id="later" type="button" class="plain" hidden>بعدين</button>
   <p id="setupNote" role="status"></p>
   <details id="bring"><summary>أبي أطلع من التطبيق وهو ينزّل</summary>
     <ol><li><a id="bringLink" target="_blank" rel="noopener">نزّل ملف المحرك من سفاري</a>، واطلع براحتك.</li><li>إذا خلص، ارجع هنا واختر الملف من «التنزيلات».</li></ol>
@@ -40,15 +41,17 @@
     <h2 id="h-clone">صوت جديد</h2>
     <label for="name"><b>اسم الصوت</b></label>
     <input type="text" id="name" maxlength="40" placeholder="مثلاً: خالد" autocomplete="off">
-    <b>العينة</b>
-    <p>من 6 إلى 30 ثانية، شخص واحد في مكان هادي وبدون موسيقى. النبرة تنتقل من العينة، فخله يتكلم بنفس الأسلوب اللي تبيه يطلع. إذا ما عنده كلام يقرأ هذا:</p>
-    <p id="script">هلا والله، كيف حالكم؟ اليوم أبي أسولف لكم عن شيء صار لي قبل يومين. كنت طالع من البيت الصبح والجو كان مرة حلو، قلت خلني أمشي شوي.</p>
+    <fieldset class="pick"><legend>لغة العينة</legend><div class="seg"><input type="radio" name="from" id="fromSaudi" checked><label for="fromSaudi">سعودي</label><input type="radio" name="from" id="fromOther"><label for="fromOther">ياباني أو غيره</label></div></fieldset>
+    <div id="ask"><p>من 5 إلى 9 ثواني، شخص واحد يتكلم سعودي في مكان هادي وبدون موسيقى. الأسلوب ينتقل من العينة، فخله يتكلم بنفس الأسلوب اللي تبيه يطلع. إذا سجّل، يقرأ هذا:</p>
+    <p id="script">هلا والله، وش أخباركم؟ اليوم طلعت أتمشى والجو كان مرة حلو، قلت أمر عليكم نشرب قهوة.</p></div>
+    <p id="askOther" hidden>من 6 إلى 30 ثانية، شخص واحد في مكان هادي وبدون موسيقى. الصوت يتكلم بعدها عربي وياباني وإنجليزي.</p>
     <input type="file" id="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.ogg,.opus,.aac" hidden>
     <button class="go quiet" id="pickFile" type="button">ارفع تسجيل من الجوال</button>
     <button class="go quiet" id="rec" type="button">سجّل الحين</button>
     <div id="level" hidden><i></i></div>
     <audio id="sample" controls hidden></audio>
     <p class="note" id="sampleNote" role="status"></p>
+    <div id="saidBox" hidden><label for="said"><b>وش يقول في العينة؟</b></label><textarea id="said" dir="auto" rows="3" maxlength="400"></textarea><p class="soft">اكتبه بالضبط مثل ما تسمعه، لأن المحرك يتعلم الأسلوب منه.</p></div>
     <button class="go" id="sendVoice" type="button" disabled>انسخ الصوت</button>
   </section>
 
@@ -75,7 +78,7 @@
 
 <footer class="soft">
   <p>أصواتك ونصوصك ومقاطعك تبقى في جهازك وما تنرسل لأي مكان.</p>
-  <p><button class="plain" id="wipe" type="button" hidden>احذف المحرك من الجوال</button> <a href="about.html">البرامج المفتوحة</a></p>
+  <p><button class="plain" id="addWorld" type="button" hidden>أضف الياباني والإنجليزي</button> <button class="plain" id="wipe" type="button" hidden>احذف المحرك من الجوال</button> <a href="about.html">البرامج المفتوحة</a></p>
 </footer>
 </div>
 <audio id="au" preload="auto"></audio>

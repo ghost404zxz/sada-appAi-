@@ -75,3 +75,7 @@ input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--red)}
 footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line)}
 summary{cursor:pointer;min-height:44px;display:flex;align-items:center;text-decoration:underline}
 #bring a{color:inherit;font-weight:700}
+#saidBox{display:grid;gap:8px}
+#said{min-height:96px;font-size:17px}
+#ask{display:grid;gap:14px}
+#clone .seg{background:var(--bg)}

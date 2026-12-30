@@ -10,7 +10,7 @@ ort.env.logLevel = 'error';
 
 let index, session, words, tok;
 async function file(name) {
-  const cache = await caches.open(CACHE), f = index.files[name], out = new Uint8Array(f.size);
+  const cache = await caches.open(CACHE), f = index.files[name] || index.saudi.files[name], out = new Uint8Array(f.size);
   let at = 0;
   for (const [part, size] of f.parts) {
     const r = await cache.match(url(part));
@@ -28,6 +28,15 @@ async function open(job, threads) {
     executionProviders: ['wasm'], externalData: [{ path: inner, data: job === 'think' ? await wideFile() : await file(job + '.data') }],
     graphOptimizationLevel: 'all', enableCpuMemArena: false, enableMemPattern: false,
   });
+}
+/* The Saudi engine: four small graphs that stay open together. */
+let sa = null;
+async function openSaudi(threads) {
+  ort.env.wasm.numThreads = self.crossOriginIsolated ? threads : 1; sa = {};
+  for (const n of ['mel', 'text', 'voc', 'step']) sa[n] = await ort.InferenceSession.create(await file(`sa-${n}.onnx`), {
+    executionProviders: ['wasm'], externalData: [{ path: `${n}8.onnx_data`, data: await file(`sa-${n}.data`) }], graphOptimizationLevel: 'all', enableCpuMemArena: false, enableMemPattern: false,
+  });
+  sa.id = new Map(new TextDecoder().decode(await file('sa-words.txt')).split('\n').map((c, i) => [c, i]));
 }
 /* The language model is downloaded small (4 bits) and widened once, on the phone, to the 8-bit form its processor multiplies fast. */
 async function widen() {
@@ -155,11 +164,33 @@ const jobs = {
     return w;
   },
 };
+/* Saudi: sample + what it says + new text -> sound. Noise becomes speech in seven steps, each looking at the sample; the guided steps run twice, with and without the text, to press the difference. */
+const TIMES = [0, 0.004815280437469482, 0.0192146897315979, 0.04305964708328247, 0.07612049579620361, 0.2928932309150696, 0.6173166036605835, 1], GUIDE = 2;
+const bytes = s => new TextEncoder().encode(s).length;
+jobs.saudi = async ({ ref, said, text, pace, seed, light }) => {
+  let e = 0; for (const v of ref) e += v * v; e = Math.sqrt(e / ref.length);
+  const mel = (await sa.mel.run({ sound: T('float32', e < .1 ? ref.map(v => v * .1 / e) : ref, [1, ref.length]) })).mel, own = mel.dims[1], F = Math.floor(ref.length / 256);
+  said = said.trim(); said += /[.!?؟]$/.test(said) ? ' ' : '. ';
+  const ids = [...said + text].map(c => (sa.id.get(c) ?? 0) + 1), n = Math.max(F + Math.floor(F / bytes(said) * bytes(text) / pace), ids.length + 1, own + 1);
+  const row = new BigInt64Array(n); ids.forEach((v, i) => row[i] = BigInt(v));
+  const words = (await sa.text.run({ ids: T('int64', row, [1, n]) })).text, cond = new Float32Array(n * 200); cond.set(mel.data);
+  const both = { cond: T('float32', cond, [2, n, 100]), text: words }, one = { cond: T('float32', cond.subarray(0, n * 100), [1, n, 100]), text: T('float32', words.data.slice(0, n * 512), [1, n, 512]) };
+  const rnd = random(seed), x = new Float32Array(n * 100); for (let i = 0; i < x.length; i++) x[i] = Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
+  for (let k = 0; k < 7; k++) {
+    const g = !light.includes(k), r = await sa.step.run({ x: T('float32', x, [1, n, 100]), k: T('int64', [BigInt(k)], []), ...(g ? both : one) }), v = r.v.data, d = TIMES[k + 1] - TIMES[k], h = x.length;
+    for (let i = 0; i < h; i++) x[i] += d * (g ? v[i] + GUIDE * (v[i] - v[h + i]) : v[i]);
+    free(r); postMessage({ step: (k + 1) / 7 });
+  }
+  const r = await sa.voc.run({ mel: T('float32', x.slice(F * 100), [1, n - F, 100]) }), out = r.sound.data.slice(); free(r); free(both); free(one);
+  if (!out.every(Number.isFinite)) throw new Error('broken');
+  return out;
+};
 onmessage = async ({ data: m }) => {
   try {
     if (m.open) {
       index = m.index;
       if (m.open === 'widen') { await widen(); return postMessage({ ok: true }); }
+      if (m.open === 'saudi') { await openSaudi(m.threads); return postMessage({ ok: true }); }
       if (m.open === 'think') { words = wide(new Uint16Array((await file('words.bin')).buffer)); tok = new Tokenizer(JSON.parse(new TextDecoder().decode(await file('tokenizer.json')))); }
       await open(m.open, m.threads); postMessage({ ok: true });
     } else postMessage({ ok: true, result: await jobs[m.job](m) });

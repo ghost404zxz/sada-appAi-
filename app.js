@@ -1,4 +1,5 @@
 import { pieces, spoken, langOf, kana } from './text.js';
+import { manner, closeness } from './style.js';
 
 /* ========== 1. Helpers ========== */
 const $ = id => document.getElementById(id);
@@ -21,18 +22,21 @@ const idb = async (name, mode, f) => { const d = await db(); return new Promise(
 const put = (name, v) => idb(name, 'readwrite', s => s.put(v)), all = name => idb(name, 'readonly', s => s.getAll()), del = (name, id) => idb(name, 'readwrite', s => s.delete(id));
 
 /* ========== 3. The engine files ========== */
-let index = null, ready = false;
+/* Two engines: `saudi` (Arabic, Saudi dialect) and `world` (Arabic, English, Japanese). Each is downloaded on its own. */
+let index = null, has = { saudi: false, world: false }, want = 'saudi', ready = false;
+const pack = () => want === 'saudi' ? index.saudi : index;
+const mb = n => Math.round(n / 1e6);
 const partUrl = n => new URL('model/' + n, location.href).href;
 const wideNames = () => Array.from({ length: Math.ceil(index.wide / PART) }, (_, i) => `wide-${index.version}-${i}`);
 async function loadIndex() {
   try { const r = await fetch('model/files.json', { cache: 'no-cache' }); if (!r.ok) throw 0; index = await r.json(); store.set('sada.index', index); }
   catch { index = store.get('sada.index', null); }
 }
-async function missing() {
+async function missing(which = want) {
   const cache = await caches.open(CACHE), have = new Set((await cache.keys()).map(r => r.url));
-  const wide = wideNames().every(n => have.has(partUrl(n)));
-  const parts = Object.entries(index.files).filter(([n]) => !(wide && n === 'think.pack')).flatMap(([, f]) => f.parts);
-  return { wide, parts: parts.filter(([n]) => !have.has(partUrl(n))), have: parts.filter(([n]) => have.has(partUrl(n))).reduce((a, p) => a + p[1], 0) + (wide ? index.files['think.pack'].size : 0) };
+  const wide = which === 'saudi' || wideNames().every(n => have.has(partUrl(n)));
+  const parts = Object.entries((which === 'saudi' ? index.saudi : index).files).filter(([n]) => !(wide && n === 'think.pack')).flatMap(([, f]) => f.parts);
+  return { wide, parts: parts.filter(([n]) => !have.has(partUrl(n))), have: parts.filter(([n]) => have.has(partUrl(n))).reduce((a, p) => a + p[1], 0) + (which === 'world' && wide ? index.files['think.pack'].size : 0) };
 }
 const bar = (id, f) => { const p = Math.max(0, Math.min(100, f * 100)); $(id).firstElementChild.style.width = p + '%'; $(id).setAttribute('aria-valuenow', Math.round(p)); };
 let getting = false, resume = false, tried = new Set();    // resume: stopped by the network or the phone, so carry on without being asked
@@ -45,7 +49,7 @@ async function install() {
     const cache = await caches.open(CACHE), m = await missing();
     /* Four files at a time: one connection alone rarely fills a fast line. If one gives up, the others stop too; finished files stay. */
     const queue = [...m.parts], live = new Map(), stop = new AbortController(); let done = m.have;
-    const show = () => { const n = [...live.values()].reduce((x, y) => x + y, done); bar('bar', n / index.total * .95); $('setupNote').textContent = `${Math.round(n / 1e6)} من ${Math.round(index.total / 1e6)} ميقا. خل الصفحة مفتوحة.`; };
+    const show = () => { const n = [...live.values()].reduce((x, y) => x + y, done); bar('bar', n / pack().total * .95); $('setupNote').textContent = `${mb(n)} من ${mb(pack().total)} ميقا. خل الصفحة مفتوحة.`; };
     show();
     const line = async () => {
       for (let part; (part = queue.shift());) {
@@ -74,14 +78,26 @@ async function install() {
     $('setupNote').textContent = e?.name === 'QuotaExceededError' || /quota/i.test(e) ? 'المساحة ما تكفي. فضّي حوالي 2 قيقا من جوالك وجرّب.' : navigator.onLine === false ? 'النت مقطوع. اللي تنزّل محفوظ، كمّل لما يرجع.' : 'وقف التنزيل. اللي تنزّل محفوظ، اضغط كمّل.';
     $('get').textContent = 'كمّل التنزيل'; resume = !(e?.name === 'QuotaExceededError' || /quota/i.test(e));
   }
-  getting = false; $('get').disabled = false; $('bring').hidden = ready; stayAwake(false); draw();
+  getting = false; $('get').disabled = false; $('bring').hidden = has[want]; stayAwake(false); draw();
 }
 async function prepare() {
   $('setupNote').textContent = 'أجهّز المحرك لجوالك…';
   const w = new Engine(); w.onstep = f => bar('bar', .95 + f * .05);
   try { await w.open('widen'); } finally { w.close(); }
 }
-function finished() { ready = true; $('setup').hidden = true; say('note', 'المحرك جاهز. ابدأ بصوت جديد.'); if (!voices.length) $('clone').hidden = false; }
+function finished() {
+  has[want] = ready = true; $('setup').hidden = true; if (!voices.length) $('clone').hidden = false;
+  say('note', want === 'saudi' ? (voices.length ? 'المحرك السعودي جاهز. أعد نسخ أصواتك القديمة عشان تطلع باللهجة.' : 'المحرك السعودي جاهز. ابدأ بصوت جديد.') : 'الياباني والإنجليزي جاهزين.');
+}
+/* The red card: what is about to be downloaded, or what is left of it. */
+async function card(which) {
+  if (getting) return;
+  want = which; const m = await missing(), sa = want === 'saudi'; $('setup').hidden = false; $('bring').hidden = false; $('setupNote').textContent = ''; $('bar').hidden = true;
+  $('h-setup').textContent = sa ? 'نزّل المحرك السعودي مرة وحدة' : 'أضف الياباني والإنجليزي';
+  $('setupText').textContent = `${mb(pack().total - m.have)} ميقا، والأفضل على واي فاي. ` + (sa ? 'ينسخ الصوت والأسلوب باللهجة السعودية، وبعدها يولّد بلا حدود وبدون نت ولا حساب.' : 'تحتاجه عشان تنسخ صوت ياباني أو إنجليزي ويتكلم بكل اللغات، أو عشان صوتك يتكلم ياباني وإنجليزي.');
+  $('get').textContent = m.have ? 'كمّل التنزيل' : 'نزّل المحرك'; $('later').hidden = !ready;
+  $('bringLink').href = `https://github.com/ghost404zxz/sada-appAi-/archive/refs/heads/engine-${want}.zip`;
+}
 /* What a ZIP holds: name -> [start, packed size, size, method]. Null when the file is cut short or is not a ZIP. */
 async function unzip(f) {
   const from = Math.max(0, f.size - 66000), tail = new DataView(await f.slice(from).arrayBuffer()); let e = tail.byteLength - 22;
@@ -104,18 +120,18 @@ async function unpack(f, [at, packed, size, method]) {
 /* The engine as one file: GitHub's ZIP of this project, downloaded by the browser itself (that goes on in the background) and then picked here. */
 async function bring(f) {
   if (getting || !f) return;
-  const zip = await unzip(f).catch(() => null), whole = Object.values(index.files).flatMap(x => x.parts);
+  const zip = await unzip(f).catch(() => null), whole = Object.values(pack().files).flatMap(x => x.parts);
   if (!zip || !whole.every(([n, size]) => zip.get('model/' + n)?.[2] === size)) { $('setupNote').textContent = zip ? 'هذا مو ملف المحرك. اختر الملف اللي اسمه يبدأ بـ sada-appAi.' : 'الملف ناقص أو مو ملف المحرك. تأكد إن التنزيل خلص وجرّب.'; return; }
   getting = true; resume = false; $('get').disabled = true; $('bring').hidden = true; $('home').hidden = true; $('bar').hidden = false; stayAwake(true);
   try {
     await navigator.storage?.persist?.().catch(() => {});
     const cache = await caches.open(CACHE), m = await missing(), need = new Set(m.parts.map(p => p[0])); let at = 0;
-    for (const { parts } of Object.values(index.files)) for (const [name, size] of parts) {
+    for (const { parts } of Object.values(pack().files)) for (const [name, size] of parts) {
       if (need.has(name)) await cache.put(partUrl(name), new Response(await unpack(f, zip.get('model/' + name))));
-      at += size; bar('bar', at / index.total * .95); $('setupNote').textContent = 'أنقل المحرك للتطبيق…';
+      at += size; bar('bar', at / pack().total * .95); $('setupNote').textContent = 'أنقل المحرك للتطبيق…';
     }
     if (!m.wide) await prepare();
-    finished(); say('note', 'المحرك جاهز. تقدر تحذف ملف المحرك من تطبيق الملفات.');
+    finished(); $('note').textContent += ' وتقدر تحذف ملف المحرك من تطبيق الملفات.';
   } catch (e) { $('bring').hidden = false; $('setupNote').textContent = e?.name === 'QuotaExceededError' || /quota/i.test(e) ? 'المساحة ما تكفي. فضّي حوالي 2 قيقا من جوالك وجرّب.' : 'ما قدرت أقرأ الملف. اختره مرة ثانية.'; }
   getting = false; $('get').disabled = false; stayAwake(false); draw();
 }
@@ -159,20 +175,40 @@ let voices = [], clips = [], voice = store.get('sada.voice', null), busy = false
 const current = () => voices.find(v => v.id === voice);
 
 /* Any recording -> clean mono sound -> the six seconds with the most speech */
-async function readSample(file) {
+const other = () => $('fromOther').checked;               // a Japanese or English sample: no transcript, spoken by the three-language engine
+const sampleSaid = () => say('sampleNote', other() ? 'تمام. هذا أوضح جزء، اسمعه وتأكد إنه صوت شخص واحد.' : $('said').value ? 'تمام. اسمعه، ولو قلت شيء غير المكتوب تحت عدّله.' : 'تمام. هذا أوضح جزء. اسمعه واكتب كلامه تحت.');
+async function readSample(file, fromScript = false) {
   say('sampleNote', 'أقرأ التسجيل…'); sample = null; gate();
   try {
     if (file.size > 150e6) throw { big: 1 };
     const Ctx = window.AudioContext || window.webkitAudioContext, ctx = new Ctx(), a = await ctx.decodeAudioData(await file.arrayBuffer()); ctx.close?.();
     const o = new OfflineAudioContext(1, Math.ceil(Math.min(a.duration, 180) * RATE), RATE), s = o.createBufferSource(); s.buffer = a; s.connect(o.destination); s.start();
-    const x = bestPart((await o.startRendering()).getChannelData(0));
-    sample = x; $('sample').src = URL.createObjectURL(wav(toPcm(x))); $('sample').hidden = false;
-    say('sampleNote', 'تمام. هذا أوضح جزء من التسجيل، اسمعه وتأكد إنه صوت شخص واحد.');
+    const all = (await o.startRendering()).getChannelData(0), { part: x, whole } = clearPart(all);
+    sample = x; $('saidBox').hidden = other(); $('said').value = !other() && fromScript && whole ? $('script').textContent.trim() : ''; $('sample').src = URL.createObjectURL(wav(toPcm(x))); $('sample').hidden = false;
+    sampleSaid();
   } catch (e) {
-    $('sample').hidden = true;
+    $('sample').hidden = $('saidBox').hidden = true;
     say('sampleNote', e?.brief ? 'الكلام في التسجيل قصير. نحتاج 4 ثواني على الأقل، والأفضل من 6 إلى 30.' : e?.quiet ? 'التسجيل صامت. جرّب ثاني.' : e?.big ? 'الملف كبير. قص منه نص دقيقة وارفعها.' : 'ما قدرت أفتح هالملف. جرّب تسجيل من مسجّل الجوال أو ملف MP3.', true);
   }
   gate();
+}
+/* The Saudi engine copies manner from the sample itself, so give it whole phrases: from one pause to another, up to 8.5 seconds. */
+export function clearPart(x) {
+  const F = RATE / 50, n = Math.floor(x.length / F), e = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let s = 0; for (let k = i * F; k < i * F + F; k++) s += x[k] * x[k]; e[i] = Math.sqrt(s / F); }
+  const loud = [...e].sort((a, b) => a - b)[Math.floor(n * .95)] || 0; if (loud < .002) throw { quiet: 1 };
+  const runs = [];                                       // stretches of speech with no pause of 140 ms inside
+  for (let i = 0; i < n; i++) if (e[i] > loud * .08) { const l = runs.at(-1); if (l && i - l[1] < 7) l[1] = i + 1; else runs.push([i, i + 1]); }
+  let best = null;
+  for (let a = 0; a < runs.length; a++) for (let b = a, sum = 0, hole = 0; b < runs.length; b++) {
+    sum += runs[b][1] - runs[b][0]; if (b > a) hole = Math.max(hole, runs[b][0] - runs[b - 1][1]);
+    const len = runs[b][1] - runs[a][0]; if (len > 460) break;
+    if (len >= 175) { const score = sum - Math.max(0, hole - 25) * 2; if (!best || score > best[0]) best = [score, runs[a][0], runs[b][1], a === 0 && b === runs.length - 1]; }
+  }
+  if (!best) return { part: bestPart(x), whole: false };
+  const y = x.slice(Math.max(0, best[1] - 4) * F, Math.min(n, best[2] + 5) * F), out = new Float32Array(y.length + RATE * .12); let top = 0;
+  for (const v of y) top = Math.max(top, Math.abs(v)); for (let i = 0; i < y.length; i++) out[i] = y[i] * .5 / top;
+  return { part: out, whole: best[3] };
 }
 export function bestPart(x) {
   const F = RATE / 50, n = Math.floor(x.length / F), e = new Float32Array(n);
@@ -197,7 +233,7 @@ function wav(pcm) {
   w(0, 'RIFF'); h.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true); h.setUint32(24, RATE, true); h.setUint32(28, RATE * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); w(36, 'data'); h.setUint32(40, n, true);
   return new Blob([h, pcm], { type: 'audio/wav' });
 }
-const gate = () => { $('sendVoice').disabled = !sample || busy || !ready || !$('name').value.trim(); };
+const gate = () => { $('sendVoice').disabled = !sample || busy || !ready || !$('name').value.trim() || (!other() && $('said').value.trim().length < 8); };
 let mic = null;
 async function record() {
   if (mic) return mic.stop();
@@ -213,22 +249,32 @@ async function record() {
     const s = (Date.now() - began) / 1000; $('rec').textContent = 'أوقف التسجيل ' + time(s); if (s >= 45) mic?.stop();
   }, 80);
   mic.ondataavailable = e => chunks.push(e.data);
-  mic.onstop = () => { const type = mic.mimeType; mic = null; clearInterval(tick); ctx.close(); stream.getTracks().forEach(t => t.stop()); $('rec').textContent = 'سجّل من جديد'; $('level').hidden = true; $('pickFile').disabled = false; readSample(new Blob(chunks, { type })); };
+  mic.onstop = () => { const type = mic.mimeType; mic = null; clearInterval(tick); ctx.close(); stream.getTracks().forEach(t => t.stop()); $('rec').textContent = 'سجّل من جديد'; $('level').hidden = true; $('pickFile').disabled = false; readSample(new Blob(chunks, { type }), true); };
   mic.start(); say('sampleNote', 'أسمعك… تكلّم بشكل طبيعي.');
 }
 async function addVoice() {
   if (!sample || busy) return;
+  const said = other() ? '' : $('said').value.trim().replace(/\s+/g, ' '), rate = said.replace(/[^\p{L}\p{N}]/gu, '').length / (sample.length / RATE);
+  if (other() && !has.world) { say('sampleNote', 'العينة اليابانية أو الإنجليزية تحتاج تنزيل إضافي من البطاقة الحمراء فوق. نزّله وارجع اضغط انسخ، عينتك باقية.', true); await card('world'); return $('setup').scrollIntoView({ block: 'start' }); }
+  if (said && !has.saudi) { say('sampleNote', 'العينة السعودية تحتاج المحرك السعودي من البطاقة الحمراء فوق. عينتك باقية.', true); await card('saudi'); return $('setup').scrollIntoView({ block: 'start' }); }
+  if (said && langOf(said) !== 'ar') return say('sampleNote', 'اكتب كلام العينة بالعربي. وإذا هي بلغة ثانية اختر «ياباني أو غيره» فوق.', true);
+  if (said && (rate < 4 || rate > 24)) return say('sampleNote', 'المكتوب ما يطابق طول العينة. اسمعها ثاني واكتب كل كلامها، لا أكثر ولا أقل.', true);
   await work(async show => {
-    show(.02, 'أقرأ الصوت…');
-    const seen = await (await use('read')).ask({ job: 'read', sound: sample }); drop();
-    show(.35, 'أحفظ البصمة…');
-    const w = await use('think'); w.onstep = f => show(.45 + f * .5, 'أحفظ البصمة…');
-    const memory = await w.ask({ job: 'prime', voice: seen, feel: FEEL }); w.onstep = null;
-    const { audio_tokens, speaker_embeddings, speaker_features } = seen, v = { id: 'v' + Date.now().toString(36), name: $('name').value.trim(), at: Date.now(), memory, seen: { audio_tokens, speaker_embeddings, speaker_features } };
+    const v = { id: 'v' + Date.now().toString(36), name: $('name').value.trim(), at: Date.now(), ref: sample, said };
+    if (v.said) v.manner = manner(sample, spoken(said, 'ar')); else await learn(v, show);
     await put('voices', v); voices.push(v); voice = v.id; store.set('sada.voice', voice);
-    $('name').value = ''; sample = null; $('sample').hidden = true; say('sampleNote', ''); $('clone').hidden = true;
+    $('name').value = $('said').value = ''; sample = null; $('sample').hidden = $('saidBox').hidden = true; say('sampleNote', ''); $('clone').hidden = true;
     say('note', 'صوت ' + v.name + ' جاهز. اكتب النص.');
   });
+}
+/* What the three-language engine needs to remember of a voice; done the first time it is used. */
+async function learn(v, show) {
+  show(.02, 'أقرأ الصوت…');
+  const seen = await (await use('read')).ask({ job: 'read', sound: bestPart(v.ref) }); drop();
+  show(.35, 'أحفظ البصمة…');
+  const w = await use('think'); w.onstep = f => show(.45 + f * .5, 'أحفظ البصمة…');
+  v.memory = await w.ask({ job: 'prime', voice: seen, feel: FEEL }); w.onstep = null;
+  const { audio_tokens, speaker_embeddings, speaker_features } = seen; v.seen = { audio_tokens, speaker_embeddings, speaker_features };
 }
 
 /* ========== 6. Text to speech ========== */
@@ -254,30 +300,52 @@ async function generate(text, seed = 0, from = null) {
     const began = performance.now(); show(.01, 'أقرأ النص…');
     const list = await plan(text); if (!list.length) throw new Error('empty');
     const total = list.reduce((a, p) => a + guess(p), 0); let done = 0;
-    const thinker = await use('think');
-    for (const [i, p] of list.entries()) {
-      const sec = guess(p), limit = Math.ceil(25 * (sec * 2.2 + 1.5)); let pick = null;
-      for (let t = 0; t < 3; t++) {                       // a take that runs on or stops too soon is made again
-        thinker.onstep = n => show(.05 + .65 * (done + Math.min(sec, n / 25)) / total, list.length > 1 ? `أفكر في النطق، جزء ${i + 1} من ${list.length}…` : 'أفكر في النطق…');
-        const r = await thinker.ask({ job: 'think', memory: v.memory, text: p.say, lang: p.lang, guide: best ? .4 : 0, seed: 1 + seed * 7919 + i * 101 + t * 13, limit });
-        const good = r.done && r.tokens.length / 25 > sec * .4;
-        if (good || !pick || (r.done && !pick.done)) pick = r;
-        if (good) break;
+    const local = p => p.lang === 'ar' && has.saudi && v.said, world = list.filter(p => !local(p)), saudi = list.filter(local);
+    if (world.length && !has.world) throw new Error(world.some(p => p.lang !== 'ar') ? 'world' : 'old');
+    if (saudi.length) {
+      const w = await use('saudi'), takes = best ? 2 : 1; v.manner ??= manner(v.ref, spoken(v.said, 'ar')); v.pace ??= 1;
+      for (const [i, p] of saudi.entries()) {
+        const long = p.say.replace(/[^\p{L}\p{N}]/gu, '').length > 12; let pick = null;
+        for (let t = 0; t < takes; t++) {                // each take learns the pace of the one before; the closest in manner stays
+          w.onstep = f => show(.03 + .93 * (done + guess(p) * (t + f) / takes) / total, takes > 1 ? `أنطقها بأسلوبه، محاولة ${t + 1} من ${takes}${saudi.length > 1 ? `، جزء ${i + 1} من ${saudi.length}` : ''}…` : 'أنطقها بأسلوبه…');
+          const x = trim(await w.ask({ job: 'saudi', ref: v.ref, said: spoken(v.said, 'ar'), text: p.say, pace: v.pace, seed: 1 + seed * 7919 + i * 101 + t * 13, light: best ? [] : LIGHT })), now = manner(x, p.say), like = long ? closeness(v.manner, now) : 0;
+          if (long) v.pace = Math.min(1.1, Math.max(.75, v.pace * (v.manner[3] / now[3]) ** .5));
+          if (!pick || like > pick.like) pick = { x, like };
+          if (!long && t) break;
+        }
+        w.onstep = null; p.sound = pick.x; done += guess(p);
       }
-      thinker.onstep = null; p.tokens = pick.tokens; done += sec;
+      put('voices', v).catch(() => {}); if (world.length) drop();
     }
-    show(.72, 'أطلّع الصوت…');
-    const speaker = await use('speak'), parts = [], marks = []; let at = 0;
-    for (const [i, p] of list.entries()) {
-      const w = trim(await speaker.ask({ job: 'speak', voice: v.seen, tokens: p.tokens })), gap = new Float32Array(p.pause * RATE | 0);
-      parts.push(gap, w); at += gap.length; marks.push([at / RATE, p.text]); at += w.length; show(.78 + .21 * (i + 1) / list.length, 'أطلّع الصوت…');
+    if (world.length) {
+      if (!v.memory) await learn(v, show).then(() => put('voices', v));
+      const thinker = await use('think');
+      for (const [i, p] of world.entries()) {
+        const sec = guess(p), limit = Math.ceil(25 * (sec * 2.2 + 1.5)); let pick = null;
+        for (let t = 0; t < 3; t++) {                    // a take that runs on or stops too soon is made again
+          thinker.onstep = n => show(.05 + .65 * (done + Math.min(sec, n / 25)) / total, world.length > 1 ? `أفكر في النطق، جزء ${i + 1} من ${world.length}…` : 'أفكر في النطق…');
+          const r = await thinker.ask({ job: 'think', memory: v.memory, text: p.say, lang: p.lang, guide: best ? .4 : 0, seed: 1 + seed * 7919 + i * 101 + t * 13, limit });
+          const good = r.done && r.tokens.length / 25 > sec * .4;
+          if (good || !pick || (r.done && !pick.done)) pick = r;
+          if (good) break;
+        }
+        thinker.onstep = null; p.tokens = pick.tokens; done += sec;
+      }
+      show(.8, 'أطلّع الصوت…');
+      const speaker = await use('speak');
+      for (const p of world) p.sound = trim(await speaker.ask({ job: 'speak', voice: v.seen, tokens: p.tokens }));
     }
+    show(.98, 'أرتب المقطع…');
+    const parts = [], marks = []; let at = 0;
+    for (const p of list) { const w = level(p.sound), gap = new Float32Array(p.pause * RATE | 0); parts.push(gap, w); at += gap.length; marks.push([at / RATE, p.text]); at += w.length; }
     const whole = new Float32Array(at + RATE * .15 | 0); at = 0; for (const p of parts) { whole.set(p, at); at += p.length; }
     let top = 0; for (const x of whole) top = Math.max(top, Math.abs(x)); if (top > .02) for (let i = 0; i < whole.length; i++) whole[i] *= .92 / top;
     const c = { id: 'c' + Date.now().toString(36), voice: v.id, name: v.name, text, mode: best ? 'best' : 'fast', seed, at: Date.now(), seconds: whole.length / RATE, marks, sound: wav(toPcm(whole)), took: Math.round((performance.now() - began) / 1000) };
     await put('clips', c); clips.unshift(c); say('note', `جاهز خلال ${c.took} ثانية. اضغط زر التشغيل.`); open(c.id);
   });
 }
+const LIGHT = [4, 5, 6];                                  // speed mode: these steps skip the second, text-free look
+function level(w) { let e = 0; for (const v of w) e += v * v; const g = .1 / (Math.sqrt(e / w.length) || 1); return w.map(v => v * g); }      // both engines equally loud
 function trim(w) {
   let top = 0; for (const x of w) top = Math.max(top, Math.abs(x)); const th = top * .02; let a = 0, b = w.length;
   while (a < b && Math.abs(w[a]) < th) a++; while (b > a && Math.abs(w[b - 1]) < th) b--;
@@ -291,8 +359,8 @@ async function work(f) {
   const show = (p, t) => { bar('workBar', p); $('workText').textContent = t; };
   try { await f(show); rest(); }
   catch (e) {
-    const m = String(e?.message || e); drop(); console.error(m);
-    say('note', stopped ? 'وقفته.' : m === 'missing' ? 'ملفات المحرك ناقصة. حدّث الصفحة ونزّل الناقص.' : m === 'dictionary' ? 'قاموس الياباني يحتاج نت أول مرة. اتصل وجرّب.' : m === 'empty' ? 'اكتب كلام ينقال.' : e?.name === 'QuotaExceededError' ? 'المساحة امتلت. احذف مقاطع ما تحتاجها.' : /memory|alloc|range/i.test(m) ? 'ذاكرة الجوال ما كفت. سكّر التطبيقات والصفحات الثانية وجرّب.' : 'ما ضبط هالمرة. جرّب مرة ثانية.', !stopped);
+    const m = String(e?.message || e); drop(); console.error(m); if (m === 'world') { card('world'); $('setup').scrollIntoView({ block: 'start' }); }
+    say('note', stopped ? 'وقفته.' : m === 'missing' ? 'ملفات المحرك ناقصة. حدّث الصفحة ونزّل الناقص.' : m === 'dictionary' ? 'قاموس الياباني يحتاج نت أول مرة. اتصل وجرّب.' : m === 'world' ? 'النص فيه إنجليزي أو ياباني، وهذا يحتاج تنزيل إضافي من البطاقة الحمراء فوق.' : m === 'old' ? 'هالصوت يحتاج المحرك الياباني والإنجليزي، أو انسخه من جديد بعينة سعودية.' : m === 'empty' ? 'اكتب كلام ينقال.' : e?.name === 'QuotaExceededError' ? 'المساحة امتلت. احذف مقاطع ما تحتاجها.' : /memory|alloc|range/i.test(m) ? 'ذاكرة الجوال ما كفت. سكّر التطبيقات والصفحات الثانية وجرّب.' : 'ما ضبط هالمرة. جرّب مرة ثانية.', !stopped);
   }
   busy = false; $('work').hidden = true; stayAwake(false); draw();
 }
@@ -320,7 +388,7 @@ for (const e of ['play', 'pause', 'ended', 'seeked']) au.addEventListener(e, pai
 function draw() {
   $('voices').innerHTML = `<button type="button" class="chip new" id="new" aria-expanded="${!$('clone').hidden}">صوت جديد</button>` + voices.map(v => `<button type="button" class="chip" data-v="${esc(v.id)}" aria-pressed="${v.id === voice}">${esc(v.name)}</button>`).join('');
   $('voiceNote').textContent = voices.length ? '' : 'ابدأ بصوت جديد: ترفع عينة قصيرة مرة وحدة، وبعدها تكتب بس.';
-  $('voiceDel').hidden = !current() || !$('clone').hidden || busy; $('wipe').hidden = !ready || busy;
+  $('voiceDel').hidden = !current() || !$('clone').hidden || busy; $('wipe').hidden = !ready || busy; $('addWorld').hidden = has.world || !ready || busy;
   $('status').textContent = ready ? (threads > 1 && self.crossOriginIsolated ? 'جاهز، ويشتغل بدون نت' : 'جاهز') : 'يشتغل داخل جوالك';
   count(); gate(); drawClips();
 }
@@ -346,11 +414,12 @@ async function save(c) {
 const sure = (b, text) => { if (b.dataset.sure) { b.dataset.sure = ''; return true; } const was = b.textContent; b.dataset.sure = 1; b.textContent = text; setTimeout(() => { b.dataset.sure = ''; b.textContent = was; }, 4000); return false; };
 
 /* ========== 9. Events ========== */
-$('bringLink').href = 'https://github.com/ghost404zxz/sada-appAi-/archive/refs/heads/main.zip'; $('bringPick').onclick = () => $('bringFile').click(); $('bringFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; bring(f); };
+$('bringPick').onclick = () => $('bringFile').click(); $('bringFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; bring(f); };
 $('get').onclick = install; $('getHere').onclick = () => { $('home').hidden = true; $('get').hidden = false; $('getHere').hidden = true; install(); };
 $('voices').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'new') $('clone').hidden = !$('clone').hidden; else { voice = b.dataset.v; store.set('sada.voice', voice); $('clone').hidden = true; } draw(); };
 $('pickFile').onclick = () => $('file').click(); $('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) readSample(f); };
-$('rec').onclick = record; $('rec').hidden = !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder; $('name').oninput = gate; $('sendVoice').onclick = addVoice;
+$('rec').onclick = record; $('rec').hidden = !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder; $('name').oninput = $('said').oninput = gate; for (const id of ['fromSaudi', 'fromOther']) $(id).onchange = () => { $('ask').hidden = other(); $('askOther').hidden = !other(); if (sample) { $('saidBox').hidden = other(); sampleSaid(); } gate(); };
+$('later').onclick = () => { $('setup').hidden = true; }; $('addWorld').onclick = () => { card('world'); $('setup').scrollIntoView({ block: 'start' }); }; $('sendVoice').onclick = addVoice;
 $('voiceDel').onclick = async e => { const v = current(); if (!v || !sure(e.target, 'متأكد؟ اضغط ثاني')) return; await del('voices', v.id); voices = voices.filter(x => x !== v); voice = voices.at(-1)?.id ?? null; store.set('sada.voice', voice); draw(); };
 $('wipe').onclick = async e => { if (!sure(e.target, 'متأكد؟ بتحتاج تنزّله من جديد')) return; drop(); await caches.delete(CACHE); location.reload(); };
 $('text').oninput = () => { store.set('sada.draft', $('text').value); count(); }; $('lang').onchange = () => { store.set('sada.lang', $('lang').value); count(); };
@@ -383,12 +452,11 @@ draw();
 await loadIndex();
 if (!window.caches || !index) { $('setup').hidden = false; $('get').hidden = $('bring').hidden = true; $('setupText').textContent = index ? 'المتصفح هنا مانع الحفظ. افتح الصفحة في سفاري أو كروم، وبدون تصفح خاص.' : 'ما قدرت أوصل للمحرك. تأكد من النت وحدّث الصفحة.'; }
 else {
-  const m = await missing(); ready = m.wide && !m.parts.length;
-  if (!ready) {
-    $('setup').hidden = false;
-    $('setupText').textContent = `${Math.round((index.total - m.have) / 1e6)} ميقا، والأفضل على واي فاي. بعدها يولّد بلا حدود وبدون نت ولا حساب.`;
-    if (m.have) $('get').textContent = 'كمّل التنزيل';
-    if (iPhone && !asApp) { $('home').hidden = $('getHere').hidden = false; $('get').hidden = true; $('setupText').textContent += ' وعشان الآيفون ما يمسحه لو ما فتحته أسبوع، ضيف التطبيق أول:'; }
+  for (const k of ['saudi', 'world']) { const m = await missing(k); has[k] = m.wide && !m.parts.length; }
+  ready = has.saudi || has.world;
+  if (!has.saudi) {
+    await card('saudi');
+    if (iPhone && !asApp && !ready) { $('home').hidden = $('getHere').hidden = false; $('get').hidden = true; $('setupText').textContent += ' وعشان الآيفون ما يمسحه لو ما فتحته أسبوع، ضيف التطبيق أول:'; }
   }
 }
 if (store.get('sada.at')) { store.set('sada.at', null); lighter(); say('note', 'الصفحة انقفلت في نص الشغل، وغالباً ذاكرة الجوال ما كفت. حوّلته لوضع أخف: سكّر التطبيقات الثانية وجرّب.', true); }
