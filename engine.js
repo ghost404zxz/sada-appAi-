@@ -167,23 +167,43 @@ const jobs = {
 /* Saudi: sample + what it says + new text -> sound. Noise becomes speech in seven steps, each looking at the sample; the guided steps run twice, with and without the text, to press the difference. */
 const TIMES = [0, 0.004815280437469482, 0.0192146897315979, 0.04305964708328247, 0.07612049579620361, 0.2928932309150696, 0.6173166036605835, 1], GUIDE = 2;
 const bytes = s => new TextEncoder().encode(s).length;
-jobs.saudi = async ({ ref, said, text, pace, seed, light }) => {
+/* texts: phrases spoken in one take. */
+const PROBE = [3, 4]; let last = null;
+jobs.saudi = async ({ ref, said, texts, pace, seed }) => {
+  const text = texts.join(' ');
   let e = 0; for (const v of ref) e += v * v; e = Math.sqrt(e / ref.length);
   const mel = (await sa.mel.run({ sound: T('float32', e < .1 ? ref.map(v => v * .1 / e) : ref, [1, ref.length]) })).mel, own = mel.dims[1], F = Math.floor(ref.length / 256);
   said = said.trim(); said += /[.!?؟]$/.test(said) ? ' ' : '. ';
   const ids = [...said + text].map(c => (sa.id.get(c) ?? 0) + 1), n = Math.max(F + Math.floor(F / bytes(said) * bytes(text) / pace), ids.length + 1, own + 1);
   const row = new BigInt64Array(n); ids.forEach((v, i) => row[i] = BigInt(v));
-  const words = (await sa.text.run({ ids: T('int64', row, [1, n]) })).text, cond = new Float32Array(n * 200); cond.set(mel.data);
-  const both = { cond: T('float32', cond, [2, n, 100]), text: words }, one = { cond: T('float32', cond.subarray(0, n * 100), [1, n, 100]), text: T('float32', words.data.slice(0, n * 512), [1, n, 512]) };
+  const words = (await sa.text.run({ ids: T('int64', row, [1, n]) })).text, start = [...said].length; let from = start;
+  const spans = texts.map(t => { const a = from, b = a + [...t].length; from = b + 1; return [a, b]; }), looks = [];
+  const cond = new Float32Array(n * 200); cond.set(mel.data);
+  const both = { cond: T('float32', cond, [2, n, 100]), text: words };
   const rnd = random(seed), x = new Float32Array(n * 100); for (let i = 0; i < x.length; i++) x[i] = Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
   for (let k = 0; k < 7; k++) {
-    const g = !light.includes(k), r = await sa.step.run({ x: T('float32', x, [1, n, 100]), k: T('int64', [BigInt(k)], []), ...(g ? both : one) }), v = r.v.data, d = TIMES[k + 1] - TIMES[k], h = x.length;
-    for (let i = 0; i < h; i++) x[i] += d * (g ? v[i] + GUIDE * (v[i] - v[h + i]) : v[i]);
-    free(r); postMessage({ step: (k + 1) / 7 });
+    const at = T('int64', [BigInt(k)], []), now = T('float32', x, [1, n, 100]), r = await sa.step.run({ x: now, k: at, ...both }), v = r.v.data, d = TIMES[k + 1] - TIMES[k], h = x.length;
+    postMessage({ step: (k + 1) / 7 });
+    if (PROBE.includes(k) && texts.length > 1) looks.push({ k, x: x.slice(), v: v.slice(0, h) });
+    for (let i = 0; i < h; i++) x[i] += d * (v[i] + GUIDE * (v[i] - v[h + i]));
+    free(r);
   }
-  const r = await sa.voc.run({ mel: T('float32', x.slice(F * 100), [1, n - F, 100]) }), out = r.sound.data.slice(); free(r); free(both); free(one);
+  const r = await sa.voc.run({ mel: T('float32', x.slice(F * 100), [1, n - F, 100]) }), out = r.sound.data.slice(); free(r); free(both);
   if (!out.every(Number.isFinite)) throw new Error('broken');
-  return out;
+  last = { looks, spans, row, F, n, cond: cond.slice(0, n * 100) }; return out;
+};
+/* Where does each phrase of the last take end? Its words are hidden for a moment, and the change in the engine's own guess is measured. */
+jobs.hide = async () => {
+  const { looks, spans, row, F, n, cond } = last, hide = spans.map(() => new Float32Array(n - F)), own = T('float32', cond, [1, n, 100]); let done = 0;
+  for (const [p, s] of spans.entries()) {
+    const t = (await sa.text.run({ ids: T('int64', row.slice().fill(0n, ...s), [1, n]) })).text, text = T('float32', t.data.slice(0, n * 512), [1, n, 512]); t.dispose?.();
+    for (const { k, x, v } of looks) {
+      const q = await sa.step.run({ x: T('float32', x, [1, n, 100]), k: T('int64', [BigInt(k)], []), cond: own, text }), u = q.v.data;
+      for (let f = F; f < n; f++) { let e = 0; for (let i = f * 100; i < f * 100 + 100; i++) e += Math.abs(u[i] - v[i]); hide[p][f - F] += e / 100; }
+      free(q); postMessage({ step: ++done / (spans.length * looks.length) });
+    }
+  }
+  return hide;
 };
 onmessage = async ({ data: m }) => {
   try {

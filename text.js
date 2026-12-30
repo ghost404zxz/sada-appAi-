@@ -48,7 +48,7 @@ const WORDS = {
 };
 export function spoken(text, lang) {
   const W = WORDS[lang];
-  let t = plainDigits(text).replace(/\$\s*(\d[\d.,]*\d|\d)/g, '$1$$');
+  let t = plainDigits(text).replace(/(\d):(\d\d)(?!\d)/g, lang === 'ar' ? '$1 و $2' : '$1 $2').replace(/\$\s*(\d[\d.,]*\d|\d)/g, '$1$$');
   t = t.replace(/\d+(?:,\d{3})*(?:\.\d+)?/g, (m, at) => {
     const [whole, part] = m.replace(/,/g, '').split('.');
     let out;
@@ -62,7 +62,7 @@ export function spoken(text, lang) {
   });
   t = t.replace(/[%٪％$&+=@]/g, c => W.sym[c] ?? ' ');
   t = t.replace(/[()\[\]{}«»"“”‘*_#~|<>\\/–—「」『』]/g, ' ').replace(lang === 'en' ? /(?!)/g : /[-'’]/g, ' ');
-  t = t.replace(/\s+([.!؟?،,؛:。、！？])/g, '$1').replace(/(^| )و (?=[\u0621-\u064a])/g, '$1و');
+  t = t.replace(/\s+([.!؟?،,؛:。、！？])/g, '$1').replace(/(^| )و +(?=[\u0621-\u064a])/g, '$1و');
   return t.replace(/\s+/g, ' ').trim();
 }
 
@@ -72,32 +72,33 @@ export function langOf(s) {
   return ja && ja >= ar && ja >= en ? 'ja' : ar && ar >= en ? 'ar' : en ? 'en' : null;
 }
 const LIMIT = { ar: 110, en: 170, ja: 45 };
-/* Whole sentences where they fit, joined while short, cut at commas or spaces when too long. A blank line is a longer pause. */
+/* How long the voice stays silent after each mark, in seconds. */
+const REST = { '،': .3, ',': .3, '、': .3, '؛': .42, ';': .42, ':': .36, '：': .36, '.': .52, '。': .52, '؟': .62, '?': .62, '？': .62, '!': .68, '！': .68, '…': .7 };
+/* One piece for every mark, so the silence after it is exact: a comma, a full stop, a question, a shock. Longer stretches without marks are cut at a space. A blank line is a longer pause. */
 export function pieces(text, want = 'auto') {
   const out = [];
-  plainDigits(text).replace(/\r/g, '').replace(/(\d)\.(?=\d)/g, '$1\u0001').split(/\n\s*\n/).forEach((para, p) => {
+  plainDigits(text).replace(/\r/g, '').replace(/(\d)([.,:،])(?=\d)/g, (m, d, c) => d + (c === '.' ? '\u0001' : c === ':' ? '\u0002' : '\u0003')).split(/\n\s*\n/).forEach((para, p) => {
     let first = true;
-    const flat = para.replace(/([^\s.!؟?،,؛:。、！？])[ \t]*\n+/g, '$1، ').replace(/\n+/g, ' ').trim();
+    const flat = para.replace(/([^\s.!؟?،,؛;:。、！？：…])[ \t]*\n+/g, '$1، ').replace(/\n+/g, ' ').trim();
     let last = want === 'auto' ? langOf(flat) || 'ar' : want;
-    for (const raw of flat.match(/[^.!؟?。！？…]+[.!؟?。！？…]*/g) || []) {
+    for (const raw of flat.match(/[^.!؟?،,؛;:。、！？：…]+[.!؟?،,؛;:。、！？：…\s]*/g) || []) {
       const lang = want === 'auto' ? langOf(raw) || last : want, max = LIMIT[last = lang];
-      let rest = raw.replace(/\u0001/g, '.').trim();
+      let rest = raw.replace(/\u0001/g, '.').replace(/\u0002/g, ':').replace(/\u0003/g, ',').trim();
       while (rest) {
         let cut = rest.length;
-        if (cut > max) {
-          const head = rest.slice(0, max), mark = Math.max(...[...'،,؛:、;'].map(c => head.lastIndexOf(c)));
-          cut = mark > max * .4 ? mark + 1 : head.lastIndexOf(' ') > max * .4 ? head.lastIndexOf(' ') : max;
-        }
+        if (cut > max) { const at = rest.slice(0, max).lastIndexOf(' '); cut = at > max * .4 ? at : max; }
         const s = rest.slice(0, cut).trim(); rest = rest.slice(cut).trim();
         if (!/[\p{L}\p{N}]/u.test(s)) continue;
         const prev = out[out.length - 1];
-        if (!first && prev && prev.lang === lang && prev.text.length + s.length < max * .75) prev.text += (lang === 'ja' ? '' : ' ') + s;
-        else out.push({ text: s, lang, pause: out.length ? (first ? .55 : .18) : 0 });
-        first = false;
+        out.push({ text: s, lang, mark: markOf(s), pause: !prev ? 0 : first ? 1 : REST[prev.mark] ?? .12 }); first = false;
       }
     }
   });
   return out;
+}
+/* The mark that decides the tone: in "؟!" both count, and dots only slow it down. */
+export function markOf(s) {
+  const m = s.match(/[.!؟?،,؛;:。、！？：…\s]*$/)[0]; return (m.match(/[!！]/) || m.match(/[؟?？]/) || (/\.{2,}/.test(m) ? ['…'] : m.match(/[^\s]/)) || [''])[0];
 }
 
 /* ---- tokenizer (same rules as the engine's tokenizer.json) ---- */

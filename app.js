@@ -1,5 +1,6 @@
 import { pieces, spoken, langOf, kana } from './text.js';
 import { manner, closeness } from './style.js';
+import { tone, split } from './tone.js';
 
 /* ========== 1. Helpers ========== */
 const $ = id => document.getElementById(id);
@@ -304,16 +305,27 @@ async function generate(text, seed = 0, from = null) {
     if (world.length && !has.world) throw new Error(world.some(p => p.lang !== 'ar') ? 'world' : 'old');
     if (saudi.length) {
       const w = await use('saudi'), takes = best ? 2 : 1; v.manner ??= manner(v.ref, spoken(v.said, 'ar')); v.pace ??= 1;
-      for (const [i, p] of saudi.entries()) {
-        const long = p.say.replace(/[^\p{L}\p{N}]/gu, '').length > 12; let pick = null;
-        for (let t = 0; t < takes; t++) {                // each take learns the pace of the one before; the closest in manner stays
-          w.onstep = f => show(.03 + .93 * (done + guess(p) * (t + f) / takes) / total, takes > 1 ? `أنطقها بأسلوبه، محاولة ${t + 1} من ${takes}${saudi.length > 1 ? `، جزء ${i + 1} من ${saudi.length}` : ''}…` : 'أنطقها بأسلوبه…');
-          const x = trim(await w.ask({ job: 'saudi', ref: v.ref, said: spoken(v.said, 'ar'), text: p.say, pace: v.pace, seed: 1 + seed * 7919 + i * 101 + t * 13, light: best ? [] : LIGHT })), now = manner(x, p.say), like = long ? closeness(v.manner, now) : 0;
+      const count = t => t.replace(/[^\p{L}\p{N}]/gu, '').length, say = p => p.say.replace(/[؟?!！？]*[!！][؟?!！？]*$/, m => /[؟?？]/.test(m) ? '؟' : '.'), said = spoken(v.said, 'ar');      // the shock is added afterwards
+      const groups = []; for (const p of saudi) { const g = groups.at(-1); if (g && list.indexOf(p) === list.indexOf(g.at(-1)) + 1 && p.pause < 1 && g.length < 5 && g.reduce((a, q) => a + q.say.length, p.say.length) < 95) g.push(p); else groups.push([p]); }
+      const take = async (g, seed) => {                   // several phrases in one breath, with real stops between them
+        const x = await w.ask({ job: 'saudi', ref: v.ref, said, texts: g.map((p, i) => say(p) + (i + 1 < g.length ? ' ...' : '')), pace: v.pace, seed });
+        if (g.length < 2) return { x, parts: [x], whole: true };
+        const size = g.map(p => count(p.say)), clear = split(x, null, size); if (clear) return { x, ...clear };
+        w.onstep = f => { $('workText').textContent = `أضبط السكتات… ${Math.round(f * 100)}٪`; };
+        return { x, ...split(x, await w.ask({ job: 'hide' }), size) };
+      };
+      for (const [i, g] of groups.entries()) {
+        const text = g.map(p => p.say).join(' '), size = g.reduce((a, p) => a + guess(p), 0), long = count(text) > 12, where = groups.length > 1 ? `، جزء ${i + 1} من ${groups.length}` : ''; let pick = null, first = 1 + seed * 7919 + i * 101;
+        for (let t = 0, good = 0; t < 3 && good < (long ? takes : 1); t++) {      // each take learns the pace of the one before; the closest in manner stays
+          w.onstep = f => show(.03 + .93 * (done + size * Math.min(1, (good + f) / takes)) / total, (t ? `أنطقها مرة ثانية أحسن` : 'أنطقها بأسلوبه') + where + '…');
+          const r = await take(g, first + t * 13); if (!r.whole) continue;
+          good++; const now = manner(trim(r.x), text), like = long ? closeness(v.manner, now) : 0;
           if (long) v.pace = Math.min(1.1, Math.max(.75, v.pace * (v.manner[3] / now[3]) ** .5));
-          if (!pick || like > pick.like) pick = { x, like };
-          if (!long && t) break;
+          if (!pick || like > pick.like) pick = { parts: r.parts, like };
+          if (like > .5) break;                          // already as close as the person is to themselves
         }
-        w.onstep = null; p.sound = pick.x; done += guess(p);
+        if (!pick) { pick = { parts: [] }; for (const p of g) pick.parts.push((await take([p], first)).x); }      // words kept getting lost: one phrase at a time
+        w.onstep = null; g.forEach((p, k) => { p.sound = trim(pick.parts[k]); }); done += size;
       }
       put('voices', v).catch(() => {}); if (world.length) drop();
     }
@@ -337,19 +349,18 @@ async function generate(text, seed = 0, from = null) {
     }
     show(.98, 'أرتب المقطع…');
     const parts = [], marks = []; let at = 0;
-    for (const p of list) { const w = level(p.sound), gap = new Float32Array(p.pause * RATE | 0); parts.push(gap, w); at += gap.length; marks.push([at / RATE, p.text]); at += w.length; }
+    for (const p of list) { const w = level(tone(p.sound, p.text.match(/[^\p{L}\p{N}]*$/u)[0], p.text)), gap = new Float32Array(p.pause * RATE | 0); parts.push(gap, w); at += gap.length; marks.push([at / RATE, p.text]); at += w.length; }
     const whole = new Float32Array(at + RATE * .15 | 0); at = 0; for (const p of parts) { whole.set(p, at); at += p.length; }
     let top = 0; for (const x of whole) top = Math.max(top, Math.abs(x)); if (top > .02) for (let i = 0; i < whole.length; i++) whole[i] *= .92 / top;
     const c = { id: 'c' + Date.now().toString(36), voice: v.id, name: v.name, text, mode: best ? 'best' : 'fast', seed, at: Date.now(), seconds: whole.length / RATE, marks, sound: wav(toPcm(whole)), took: Math.round((performance.now() - began) / 1000) };
     await put('clips', c); clips.unshift(c); say('note', `جاهز خلال ${c.took} ثانية. اضغط زر التشغيل.`); open(c.id);
   });
 }
-const LIGHT = [4, 5, 6];                                  // speed mode: these steps skip the second, text-free look
 function level(w) { let e = 0; for (const v of w) e += v * v; const g = .1 / (Math.sqrt(e / w.length) || 1); return w.map(v => v * g); }      // both engines equally loud
 function trim(w) {
   let top = 0; for (const x of w) top = Math.max(top, Math.abs(x)); const th = top * .02; let a = 0, b = w.length;
   while (a < b && Math.abs(w[a]) < th) a++; while (b > a && Math.abs(w[b - 1]) < th) b--;
-  a = Math.max(0, a - RATE * .03 | 0); b = Math.min(w.length, b + RATE * .08 | 0); const y = w.slice(a, b), f = Math.min(240, y.length >> 1);
+  a = Math.max(0, a - RATE * .015 | 0); b = Math.min(w.length, b + RATE * .04 | 0); const y = w.slice(a, b), f = Math.min(240, y.length >> 1);
   for (let i = 0; i < f; i++) { y[i] *= i / f; y[y.length - 1 - i] *= i / f; }
   return y;
 }
@@ -394,7 +405,7 @@ function draw() {
 }
 function count() {
   const t = $('text').value.trim(), l = $('lang').value === 'auto' ? langOf(t) : $('lang').value;
-  $('count').textContent = t ? `${t.length.toLocaleString('en')} حرف، يعني حوالي ${time(Math.max(1, t.length / PACE[l || 'ar']))} من الصوت.` : 'اكتب بأي طول، ما فيه حد.';
+  $('count').textContent = t ? `${t.length.toLocaleString('en')} حرف، يعني حوالي ${time(Math.max(1, t.length / PACE[l || 'ar']))} من الصوت.` : 'اكتب بأي طول. الفاصلة سكتة قصيرة، و؟ سؤال، و! صدمة، و... سكتة أطول.';
   $('go').disabled = busy || !t || !ready || !current(); $('sendVoice').textContent = busy ? 'انتظر…' : 'انسخ الصوت';
 }
 function drawClips() {
