@@ -1,0 +1,267 @@
+{
+ "version": "3c48fb16",
+ "total": 697877638,
+ "files": {
+  "think.onnx": {
+   "size": 25429105,
+   "parts": [
+    [
+     "think-onnx-00.bin",
+     25429105
+    ]
+   ]
+  },
+  "think.pack": {
+   "size": 323269768,
+   "parts": [
+    [
+     "think-pack-00.bin",
+     33554432
+    ],
+    [
+     "think-pack-01.bin",
+     33554432
+    ],
+    [
+     "think-pack-02.bin",
+     33554432
+    ],
+    [
+     "think-pack-03.bin",
+     33554432
+    ],
+    [
+     "think-pack-04.bin",
+     33554432
+    ],
+    [
+     "think-pack-05.bin",
+     33554432
+    ],
+    [
+     "think-pack-06.bin",
+     33554432
+    ],
+    [
+     "think-pack-07.bin",
+     33554432
+    ],
+    [
+     "think-pack-08.bin",
+     33554432
+    ],
+    [
+     "think-pack-09.bin",
+     21279880
+    ]
+   ]
+  },
+  "plan.json": {
+   "size": 20987,
+   "parts": [
+    [
+     "plan-json-00.bin",
+     20987
+    ]
+   ]
+  },
+  "words.bin": {
+   "size": 9230336,
+   "parts": [
+    [
+     "words-bin-00.bin",
+     9230336
+    ]
+   ]
+  },
+  "speak.onnx": {
+   "size": 2210550,
+   "parts": [
+    [
+     "speak-onnx-00.bin",
+     2210550
+    ]
+   ]
+  },
+  "speak.data": {
+   "size": 208100480,
+   "parts": [
+    [
+     "speak-data-00.bin",
+     33554432
+    ],
+    [
+     "speak-data-01.bin",
+     33554432
+    ],
+    [
+     "speak-data-02.bin",
+     33554432
+    ],
+    [
+     "speak-data-03.bin",
+     33554432
+    ],
+    [
+     "speak-data-04.bin",
+     33554432
+    ],
+    [
+     "speak-data-05.bin",
+     33554432
+    ],
+    [
+     "speak-data-06.bin",
+     6773888
+    ]
+   ]
+  },
+  "read.onnx": {
+   "size": 1247391,
+   "parts": [
+    [
+     "read-onnx-00.bin",
+     1247391
+    ]
+   ]
+  },
+  "read.data": {
+   "size": 128296256,
+   "parts": [
+    [
+     "read-data-00.bin",
+     33554432
+    ],
+    [
+     "read-data-01.bin",
+     33554432
+    ],
+    [
+     "read-data-02.bin",
+     33554432
+    ],
+    [
+     "read-data-03.bin",
+     27632960
+    ]
+   ]
+  },
+  "tokenizer.json": {
+   "size": 72765,
+   "parts": [
+    [
+     "tokenizer-json-00.bin",
+     72765
+    ]
+   ]
+  }
+ },
+ "wide": 547549194,
+ "saudi": {
+  "version": "c2570c59",
+  "total": 251570646,
+  "files": {
+   "sa-words.txt": {
+    "size": 11807,
+    "parts": [
+     [
+      "sa-words-txt-00.bin",
+      11807
+     ]
+    ]
+   },
+   "sa-text.onnx": {
+    "size": 58581,
+    "parts": [
+     [
+      "sa-text-onnx-00.bin",
+      58581
+     ]
+    ]
+   },
+   "sa-text.data": {
+    "size": 22115328,
+    "parts": [
+     [
+      "sa-text-data-00.bin",
+      22115328
+     ]
+    ]
+   },
+   "sa-mel.onnx": {
+    "size": 3314,
+    "parts": [
+     [
+      "sa-mel-onnx-00.bin",
+      3314
+     ]
+    ]
+   },
+   "sa-mel.data": {
+    "size": 2203848,
+    "parts": [
+     [
+      "sa-mel-data-00.bin",
+      2203848
+     ]
+    ]
+   },
+   "sa-voc.onnx": {
+    "size": 47750,
+    "parts": [
+     [
+      "sa-voc-onnx-00.bin",
+      47750
+     ]
+    ]
+   },
+   "sa-voc.data": {
+    "size": 29241352,
+    "parts": [
+     [
+      "sa-voc-data-00.bin",
+      29241352
+     ]
+    ]
+   },
+   "sa-step.onnx": {
+    "size": 437914,
+    "parts": [
+     [
+      "sa-step-onnx-00.bin",
+      437914
+     ]
+    ]
+   },
+   "sa-step.data": {
+    "size": 197450752,
+    "parts": [
+     [
+      "sa-step-data-00.bin",
+      33554432
+     ],
+     [
+      "sa-step-data-01.bin",
+      33554432
+     ],
+     [
+      "sa-step-data-02.bin",
+      33554432
+     ],
+     [
+      "sa-step-data-03.bin",
+      33554432
+     ],
+     [
+      "sa-step-data-04.bin",
+      33554432
+     ],
+     [
+      "sa-step-data-05.bin",
+      29678592
+     ]
+    ]
+   }
+  }
+ }
+}
