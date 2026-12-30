@@ -192,7 +192,7 @@ async function readSample(file, fromScript = false) {
   }
   gate();
 }
-/* The Saudi engine copies manner from the sample itself, so give it whole phrases: from one pause to another, up to 8.5 seconds. */
+/* The Saudi engine copies manner from the sample itself, so give it whole phrases: from one pause to another, about 7 seconds (longer only costs time), or all of a recording that is no longer than 9. */
 export function clearPart(x) {
   const F = RATE / 50, n = Math.floor(x.length / F), e = new Float32Array(n);
   for (let i = 0; i < n; i++) { let s = 0; for (let k = i * F; k < i * F + F; k++) s += x[k] * x[k]; e[i] = Math.sqrt(s / F); }
@@ -202,8 +202,8 @@ export function clearPart(x) {
   let best = null;
   for (let a = 0; a < runs.length; a++) for (let b = a, sum = 0, hole = 0; b < runs.length; b++) {
     sum += runs[b][1] - runs[b][0]; if (b > a) hole = Math.max(hole, runs[b][0] - runs[b - 1][1]);
-    const len = runs[b][1] - runs[a][0]; if (len > 460) break;
-    if (len >= 175) { const score = sum - Math.max(0, hole - 25) * 2; if (!best || score > best[0]) best = [score, runs[a][0], runs[b][1], a === 0 && b === runs.length - 1]; }
+    const len = runs[b][1] - runs[a][0], every = a === 0 && b === runs.length - 1; if (len > 460) break;
+    if (len >= 175 && (len <= 360 || every)) { const score = every ? 1e9 : sum - Math.max(0, hole - 25) * 2; if (!best || score > best[0]) best = [score, runs[a][0], runs[b][1], every]; }
   }
   if (!best) return { part: bestPart(x), whole: false };
   const y = x.slice(Math.max(0, best[1] - 4) * F, Math.min(n, best[2] + 5) * F), out = new Float32Array(y.length + RATE * .12); let top = 0;
